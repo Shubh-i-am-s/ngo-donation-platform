@@ -1,0 +1,14 @@
+{
+  "name": "ngo-donation-platform",
+  "version": "1.0.0",
+  "description": "Full-stack web application for an Online Donation Management Platform.",
+  "main": "index.js",
+  "scripts": {
+    "dev": "concurrently \"npm run backend\" \"npm run frontend\"",
+    "backend": "cd backend && npm run dev",
+    "frontend": "cd frontend/samajseva && npm run dev"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
