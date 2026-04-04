@@ -5,6 +5,7 @@ import {
     addNGONeed,
     getNGONeeds,
     getDonationsReceived,
+    updateDonationStatus,
     getAllApprovedNGOs,
     getNGOProfile,
     getMyNeeds,
@@ -20,6 +21,7 @@ router.put("/profile", protect, authorize("ngo"), updateNGOProfile);
 router.get("/my-needs", protect, authorize("ngo"), getMyNeeds);
 router.post("/needs", protect, authorize("ngo"), addNGONeed);
 router.get("/donations", protect, authorize("ngo"), getDonationsReceived);
+router.put("/donations/:id/status", protect, authorize("ngo"), updateDonationStatus);
 router.get("/approved", getAllApprovedNGOs);
 
 // Dynamic routes should be last

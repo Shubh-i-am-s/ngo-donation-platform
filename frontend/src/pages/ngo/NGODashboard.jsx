@@ -3,12 +3,14 @@ import { useAuth } from "../../context/AuthContext";
 import api from "../../utils/api";
 import { 
   Building2, MapPin, Edit3, Plus, PackageOpen, 
-  CircleDollarSign, CheckCircle2, Clock 
+  CircleDollarSign, CheckCircle2, Clock,
+  Search, X, Navigation
 } from "lucide-react";
 import toast from "react-hot-toast";
-import { MapContainer, TileLayer, Marker, useMapEvents } from "react-leaflet";
+import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
+import { geocodeLocation } from "../../utils/geocoding";
 
 // Fix for default Leaflet marker icon in React
 delete L.Icon.Default.prototype._getIconUrl;
@@ -27,6 +29,19 @@ const LocationMarker = ({ position, setPosition }) => {
   return position === null ? null : <Marker position={position}></Marker>;
 };
 
+// Component to handle map view movements
+const MapController = ({ center, zoom }) => {
+  const map = useMap();
+  useEffect(() => {
+    if (center) {
+      map.flyTo(center, zoom, {
+        duration: 1.5
+      });
+    }
+  }, [center, zoom, map]);
+  return null;
+};
+
 const NGODashboard = () => {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState("overview");
@@ -35,6 +50,12 @@ const NGODashboard = () => {
   const [profile, setProfile] = useState({ ngo_name: "", description: "", location: "", latitude: 20.5937, longitude: 78.9629 });
   const [newNeed, setNewNeed] = useState({ need_title: "", description: "" });
   const [isProfileEditing, setIsProfileEditing] = useState(false);
+  const [mapSearch, setMapSearch] = useState("");
+  const [isSearching, setIsSearching] = useState(false);
+  const [mapView, setMapView] = useState({
+    center: [20.5937, 78.9629],
+    zoom: 4
+  });
 
   useEffect(() => {
     fetchProfile();
@@ -46,10 +67,16 @@ const NGODashboard = () => {
     try {
       const res = await api.get("/ngo/profile");
       if (res.data) {
+        const lat = res.data.latitude || 20.5937;
+        const lng = res.data.longitude || 78.9629;
         setProfile({
           ...res.data,
-          latitude: res.data.latitude || 20.5937,
-          longitude: res.data.longitude || 78.9629
+          latitude: lat,
+          longitude: lng
+        });
+        setMapView({
+          center: [lat, lng],
+          zoom: 8
         });
       }
     } catch (error) {
@@ -98,6 +125,40 @@ const NGODashboard = () => {
       fetchNeeds(); // Refresh
     } catch (error) {
       toast.error(error.response?.data?.message || "Failed to add need");
+    }
+  };
+
+  const handleUpdateDonationStatus = async (id, status) => {
+    try {
+      await api.put(`/ngo/donations/${id}/status`, { status });
+      toast.success(`Donation marked as ${status}`);
+      fetchDonations(); // Refresh
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to update status");
+    }
+  };
+
+  const handleMapSearch = async (e) => {
+    e.preventDefault();
+    if (!mapSearch.trim()) return;
+
+    setIsSearching(true);
+    const coords = await geocodeLocation(mapSearch);
+    setIsSearching(false);
+
+    if (coords) {
+      setMapView({
+        center: [coords.lat, coords.lng],
+        zoom: 12
+      });
+      // Also update profile coordinates to match search
+      setProfile({
+        ...profile,
+        latitude: coords.lat,
+        longitude: coords.lng
+      });
+    } else {
+      toast.error("Location not found. Try another area.");
     }
   };
 
@@ -194,9 +255,32 @@ const NGODashboard = () => {
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">Pin Location on Map</label>
-                    <div className="h-64 w-full rounded-xl overflow-hidden border border-slate-200">
-                      <MapContainer center={[profile.latitude, profile.longitude]} zoom={4} className="h-full w-full">
+                    <label className="block text-sm font-medium text-slate-700 mb-2">Location on Map</label>
+                    <div className="relative mb-3">
+                      <div className="absolute inset-y-0 left-3 flex items-center pointer-events-none">
+                        <Search className={`h-4 w-4 ${isSearching ? 'text-rose-500 animate-spin' : 'text-slate-400'}`} />
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Search for your city or area..."
+                        className="w-full pl-10 pr-24 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-rose-500 outline-none transition-all"
+                        value={mapSearch}
+                        onChange={(e) => setMapSearch(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && handleMapSearch(e)}
+                      />
+                      <button
+                        type="button"
+                        onClick={handleMapSearch}
+                        disabled={isSearching}
+                        className="absolute right-1.5 top-1.5 bottom-1.5 px-4 bg-rose-600 text-white text-xs font-bold rounded-lg hover:bg-rose-700 transition-all flex items-center gap-1.5"
+                      >
+                        Find <Navigation className="h-3 w-3" />
+                      </button>
+                    </div>
+                    
+                    <div className="h-64 w-full rounded-xl overflow-hidden border border-slate-200 relative">
+                      <MapContainer center={mapView.center} zoom={mapView.zoom} className="h-full w-full">
+                        <MapController center={mapView.center} zoom={mapView.zoom} />
                         <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
                         <LocationMarker 
                           position={{ lat: profile.latitude, lng: profile.longitude }} 
@@ -204,7 +288,10 @@ const NGODashboard = () => {
                         />
                       </MapContainer>
                     </div>
-                    <p className="text-xs text-slate-500 mt-2">Click on the map to set your organization's exact location.</p>
+                    <p className="text-xs text-slate-500 mt-2 flex items-center gap-1">
+                      <MapPin className="h-3 w-3 text-rose-400" />
+                      Search above or click the map to set your organization's exact location.
+                    </p>
                   </div>
 
                   <button type="submit" className="bg-rose-600 hover:bg-rose-700 text-white px-6 py-2.5 rounded-xl font-medium shadow-md shadow-rose-600/20 transition-all">
@@ -339,18 +426,47 @@ const NGODashboard = () => {
                 </h2>
                 <div className="divide-y divide-slate-100">
                   {donations.itemDonations?.map((d) => (
-                    <div key={d.id} className="py-4 flex items-center justify-between">
-                      <div>
-                        <p className="font-medium text-slate-800">{d.donor_name}</p>
-                        <p className="text-sm text-slate-600">{d.quantity}x {d.item_name}</p>
-                        <p className="text-xs text-slate-500 mt-1 max-w-md truncate">{d.description}</p>
+                    <div key={d.id} className="py-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <div className="flex-1">
+                        <div className="flex items-center space-x-2 mb-1">
+                          <p className="font-bold text-slate-800 text-lg">{d.item_name}</p>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                            d.status === 'received' ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : 
+                            d.status === 'rejected' ? 'bg-rose-50 text-rose-600 border-rose-100' : 
+                            'bg-amber-50 text-amber-600 border-amber-100'
+                          }`}>
+                            {d.status || 'pending'}
+                          </span>
+                        </div>
+                        <p className="text-slate-600 font-medium">{d.quantity} units requested by {d.donor_name}</p>
+                        <p className="text-sm text-slate-500 mt-2 italic">"{d.description}"</p>
+                        <p className="text-[10px] text-slate-400 mt-3 flex items-center">
+                          <Clock className="h-3 w-3 mr-1" /> {new Date(d.created_at).toLocaleDateString()}
+                        </p>
                       </div>
-                      <div className="text-right text-xs text-slate-400">
-                        {new Date(d.created_at).toLocaleDateString()}
-                      </div>
+                      
+                      {(!d.status || d.status === 'pending') && (
+                        <div className="flex items-center space-x-2">
+                          <button 
+                            onClick={() => handleUpdateDonationStatus(d.id, 'received')}
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-bold transition-all shadow-sm shadow-emerald-600/10 flex items-center space-x-1"
+                          >
+                            <CheckCircle2 className="h-4 w-4" />
+                            <span>Accept</span>
+                          </button>
+                          <button 
+                            onClick={() => handleUpdateDonationStatus(d.id, 'rejected')}
+                            className="bg-white hover:bg-rose-50 text-rose-600 border border-rose-100 px-4 py-2 rounded-xl text-sm font-bold transition-all"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      )}
                     </div>
                   ))}
-                  {donations.itemDonations?.length === 0 && <p className="text-slate-500">No item donations received yet.</p>}
+                  {donations.itemDonations?.length === 0 && (
+                    <div className="text-center py-10 text-slate-400 italic">No item donations received yet.</div>
+                  )}
                 </div>
               </div>
             </div>

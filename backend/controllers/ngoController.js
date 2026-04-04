@@ -154,7 +154,8 @@ export const getAllApprovedNGOs = async (req, res) => {
         const [ngos] = await pool.query(
             `SELECT n.id, n.ngo_name, n.description, n.location, n.latitude, n.longitude, n.status, u.name as contact_name, u.email as contact_email 
        FROM NGOs n 
-       JOIN Users u ON n.user_id = u.id`
+       JOIN Users u ON n.user_id = u.id
+       WHERE n.status = 'approved'`
         );
 
         const [needs] = await pool.query("SELECT * FROM NGO_Needs");
@@ -225,6 +226,53 @@ export const getMyNeeds = async (req, res) => {
             [ngo[0].id]
         );
         res.json(needs);
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ message: "Server error" });
+    }
+};
+
+// @desc    Update Donation Status (Accept/Reject)
+// @route   PUT /api/ngo/donations/:id/status
+// @access  Private/NGO
+export const updateDonationStatus = async (req, res) => {
+    const { status } = req.body; // 'received' or 'rejected'
+    const donation_id = req.params.id;
+    const user_id = req.user.id;
+
+    try {
+        if (!["received", "rejected"].includes(status)) {
+            return res.status(400).json({ message: "Invalid status" });
+        }
+
+        // Verify NGO owns this donation
+        const [ngo] = await pool.query("SELECT id, ngo_name FROM NGOs WHERE user_id = ?", [user_id]);
+        if (ngo.length === 0) return res.status(404).json({ message: "NGO not found" });
+
+        const [donation] = await pool.query(
+            "SELECT donor_id, item_name FROM Donations WHERE id = ? AND ngo_id = ?",
+            [donation_id, ngo[0].id]
+        );
+
+        if (donation.length === 0) {
+            return res.status(404).json({ message: "Donation not found" });
+        }
+
+        await pool.query(
+            "UPDATE Donations SET status = ? WHERE id = ?",
+            [status, donation_id]
+        );
+
+        // Notify donor
+        const { createNotification } = await import("./notificationController.js");
+        const title = status === 'received' ? "Donation Received!" : "Donation Update";
+        const message = status === 'received' 
+            ? `Your donation of ${donation[0].item_name} has been received by ${ngo[0].ngo_name}. Thank you!`
+            : `Your donation of ${donation[0].item_name} could not be accepted by ${ngo[0].ngo_name} at this time.`;
+        
+        await createNotification(donation[0].donor_id, title, message);
+
+        res.json({ message: `Donation ${status} successfully` });
     } catch (error) {
         console.error(error);
         res.status(500).json({ message: "Server error" });

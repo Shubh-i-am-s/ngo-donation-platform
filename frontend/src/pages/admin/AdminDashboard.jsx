@@ -15,12 +15,14 @@ const AdminDashboard = () => {
   const [transactions, setTransactions] = useState([]);
   const [pendingNGOs, setPendingNGOs] = useState([]);
   const [allUsers, setAllUsers] = useState([]);
+  const [reports, setReports] = useState(null);
 
   useEffect(() => {
     fetchStats();
     fetchPendingNGOs();
     fetchAllUsers();
     fetchTransactions();
+    fetchReports();
   }, []);
 
   const fetchStats = async () => {
@@ -59,6 +61,15 @@ const AdminDashboard = () => {
     }
   };
 
+  const fetchReports = async () => {
+    try {
+      const res = await api.get("/admin/reports");
+      setReports(res.data);
+    } catch (error) {
+      console.error("Error fetching reports:", error);
+    }
+  };
+
   const handleVerification = async (id, status) => {
     try {
       await api.put(`/admin/ngos/${id}/status`, { status });
@@ -91,6 +102,7 @@ const AdminDashboard = () => {
               { id: "verifications", label: "Verifications", icon: FileCheck2, badge: pendingNGOs.length },
               { id: "users", label: "Users & NGOs", icon: Users },
               { id: "transactions", label: "Transactions", icon: Receipt },
+              { id: "reports", label: "Analytics", icon: BarChart3 },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -124,6 +136,7 @@ const AdminDashboard = () => {
               {activeTab === "verifications" && "Pending NGO Verifications"}
               {activeTab === "users" && "User Management"}
               {activeTab === "transactions" && "All Transactions"}
+              {activeTab === "reports" && "Platform Analytics"}
             </h1>
           </div>
 
@@ -294,6 +307,84 @@ const AdminDashboard = () => {
                     )}
                   </tbody>
                 </table>
+              </div>
+            </div>
+          )}
+
+          {activeTab === "reports" && reports && (
+            <div className="space-y-8 animate-in fade-in transition-all">
+              {/* Reports Grid */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                
+                {/* Donation Types Breakdown */}
+                <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm">
+                  <h3 className="text-lg font-bold text-slate-800 mb-6">Donations by Type</h3>
+                  <div className="space-y-6">
+                    {reports.donationTypes.map((type, i) => (
+                      <div key={i} className="space-y-2">
+                        <div className="flex justify-between text-sm font-bold text-slate-700">
+                          <span className="capitalize">{type.donation_type} Donations</span>
+                          <span>{type.count}</span>
+                        </div>
+                        <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden">
+                          <div 
+                            className={`h-full rounded-full ${type.donation_type === 'money' ? 'bg-emerald-500' : 'bg-indigo-500'}`}
+                            style={{ width: `${(type.count / reports.donationTypes.reduce((acc, curr) => acc + curr.count, 0)) * 100}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Top NGOs received funds */}
+                <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm">
+                  <h3 className="text-lg font-bold text-slate-800 mb-6">Top Performers (Funds)</h3>
+                  <div className="space-y-4">
+                    {reports.topNGOs.length > 0 ? reports.topNGOs.map((ngo, i) => (
+                      <div key={i} className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-100">
+                        <div className="flex items-center space-x-3">
+                          <div className="h-8 w-8 bg-white border border-slate-100 rounded-lg flex items-center justify-center font-black text-xs text-slate-400">
+                            {i + 1}
+                          </div>
+                          <span className="font-bold text-slate-700">{ngo.ngo_name}</span>
+                        </div>
+                        <span className="font-black text-emerald-600">₹{ngo.total_received}</span>
+                      </div>
+                    )) : (
+                      <div className="text-center py-10 text-slate-400 italic">No monetary donations recorded yet.</div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Monthly Trends Table */}
+              <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden p-8">
+                <h3 className="text-lg font-bold text-slate-800 mb-6">Monthly Growth (Last 6 Months)</h3>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm text-slate-600">
+                    <thead className="bg-slate-50 text-slate-700 font-semibold border-b border-slate-200">
+                      <tr>
+                        <th className="px-4 py-3 rounded-tl-xl text-indigo-600 uppercase tracking-widest text-xs font-black">Month</th>
+                        <th className="px-4 py-3 uppercase tracking-widest text-xs font-black">Total Activity</th>
+                        <th className="px-4 py-3 rounded-tr-xl uppercase tracking-widest text-xs font-black text-right">Funds Generated</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {reports.monthlyDonations.length > 0 ? reports.monthlyDonations.map((m, i) => (
+                        <tr key={i} className="hover:bg-slate-50 transition-colors">
+                          <td className="px-4 py-4 font-bold text-slate-800">{new Date(m.month + '-01').toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</td>
+                          <td className="px-4 py-4">{m.count} records</td>
+                          <td className="px-4 py-4 text-right font-black text-emerald-600">₹{m.total_amount || 0}</td>
+                        </tr>
+                      )) : (
+                        <tr>
+                          <td colSpan="3" className="px-4 py-12 text-center text-slate-400">No monthly data available yet.</td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
           )}

@@ -5,6 +5,7 @@ import {
     updateNGOStatus,
     getAllUsers,
     getAllTransactions,
+    getReports,
 } from "../controllers/adminController.js";
 import { protect, authorize } from "../middleware/authMiddleware.js";
 
@@ -18,5 +19,6 @@ router.get("/ngos/pending", getPendingNGOs);
 router.put("/ngos/:id/status", updateNGOStatus);
 router.get("/users", getAllUsers);
 router.get("/transactions", getAllTransactions);
+router.get("/reports", getReports);
 
 export default router;

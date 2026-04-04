@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import { Link } from 'react-router-dom';
-import { MapPin } from 'lucide-react';
+import { MapPin, Search, X, Navigation } from 'lucide-react';
 import api from '../../utils/api';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
@@ -14,36 +14,18 @@ L.Icon.Default.mergeOptions({
   shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
 });
 
-// A simple dictionary to avoid too many API calls for common locations
-const LOCATION_CACHE = {
-  'Mumbai': { lat: 19.0760, lng: 72.8777 },
-  'Delhi': { lat: 28.7041, lng: 77.1025 },
-  'Bangalore': { lat: 12.9716, lng: 77.5946 },
-  'Chennai': { lat: 13.0827, lng: 80.2707 },
-  'Kolkata': { lat: 22.5726, lng: 88.3639 },
-  'Pune': { lat: 18.5204, lng: 73.8567 },
-  'Hyderabad': { lat: 17.3850, lng: 78.4867 },
-};
+import { geocodeLocation } from '../../utils/geocoding';
 
-const geocodeLocation = async (locationString) => {
-  if (!locationString) return null;
-  
-  // Check fast cache first
-  const key = Object.keys(LOCATION_CACHE).find(k => locationString.toLowerCase().includes(k.toLowerCase()));
-  if (key) return LOCATION_CACHE[key];
-
-  try {
-    const response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(locationString)}`);
-    const data = await response.json();
-    if (data && data.length > 0) {
-      return { 
-        lat: parseFloat(data[0].lat), 
-        lng: parseFloat(data[0].lon) 
-      };
+// Component to handle map view movements
+const MapController = ({ center, zoom }) => {
+  const map = useMap();
+  useEffect(() => {
+    if (center) {
+      map.flyTo(center, zoom, {
+        duration: 1.5
+      });
     }
-  } catch (error) {
-    console.error("Geocoding failed for", locationString, error);
-  }
+  }, [center, zoom, map]);
   return null;
 };
 
@@ -51,10 +33,20 @@ const NGOMap = ({ ngos: initialNgos }) => {
   const [mapData, setMapData] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [ngos, setNgos] = useState(initialNgos || []);
+  const [searchInput, setSearchInput] = useState('');
+  const [isSearching, setIsSearching] = useState(false);
+  
+  // Default values
+  const defaultCenter = [20.5937, 78.9629]; // India
+  const defaultZoom = 4;
+  
+  const [mapView, setMapView] = useState({
+    center: defaultCenter,
+    zoom: defaultZoom
+  });
 
   useEffect(() => {
     if (!initialNgos) {
-      // Fetch NGOs if not provided via props
       const fetchNGOs = async () => {
         try {
           const response = await api.get('/ngo/approved');
@@ -84,28 +76,58 @@ const NGOMap = ({ ngos: initialNgos }) => {
         if (ngo.location) {
           let coords = await geocodeLocation(ngo.location);
           if (!coords) {
-             // Fallback to random coordinate near central India for testing
              coords = { 
                lat: 20.5937 + (Math.random() - 0.5) * 5, 
                lng: 78.9629 + (Math.random() - 0.5) * 5 
              };
           }
           locations.push({ ...ngo, coords });
-          // Delay to respect nominatim rate limit (1 request per second)
+          // Respect nominatim rate limit
           await new Promise(r => setTimeout(r, 1000));
         }
       }
       
       setMapData(locations);
+      
+      // If we have data, center on the first one initially
+      if (locations.length > 0) {
+        setMapView({
+          center: [locations[0].coords.lat, locations[0].coords.lng],
+          zoom: 6
+        });
+      }
+      
       setIsLoading(false);
     };
 
     processLocations();
   }, [ngos]);
 
-  // Default center (India)
-  const defaultCenter = [20.5937, 78.9629];
-  const zoomLevel = 4;
+  const handleSearch = async (e) => {
+    e.preventDefault();
+    if (!searchInput.trim()) return;
+
+    setIsSearching(true);
+    const coords = await geocodeLocation(searchInput);
+    setIsSearching(false);
+
+    if (coords) {
+      setMapView({
+        center: [coords.lat, coords.lng],
+        zoom: 10
+      });
+    } else {
+      alert("Location not found. Please try another area.");
+    }
+  };
+
+  const clearSearch = () => {
+    setSearchInput('');
+    setMapView({
+      center: defaultCenter,
+      zoom: defaultZoom
+    });
+  };
 
   if (isLoading) {
     return (
@@ -116,18 +138,51 @@ const NGOMap = ({ ngos: initialNgos }) => {
     );
   }
 
-  if (mapData.length === 0) {
-    return null;
-  }
-
   return (
-    <div className="rounded-3xl overflow-hidden shadow-lg border border-slate-200">
+    <div className="rounded-3xl overflow-hidden shadow-lg border border-slate-200 relative group">
+      {/* Search Overlay */}
+      <div className="absolute top-4 left-4 right-4 z-[1000] max-w-md mx-auto pointer-events-none">
+        <form 
+          onSubmit={handleSearch}
+          className="pointer-events-auto bg-white/90 backdrop-blur-md p-1.5 rounded-2xl shadow-xl border border-white/40 flex items-center gap-2 transition-all hover:bg-white"
+        >
+          <div className="pl-3">
+            <Search className={`h-5 w-5 ${isSearching ? 'text-indigo-600 animate-spin' : 'text-slate-400'}`} />
+          </div>
+          <input
+            type="text"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Search for a city or area..."
+            className="flex-1 bg-transparent py-2.5 px-1 outline-none text-slate-800 placeholder:text-slate-400 font-medium text-sm"
+          />
+          {searchInput && (
+            <button
+              type="button"
+              onClick={clearSearch}
+              className="p-2 hover:bg-slate-100 rounded-xl transition-colors text-slate-400"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+          <button
+            type="submit"
+            disabled={isSearching}
+            className="bg-indigo-600 text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-indigo-700 transition-all shadow-md shadow-indigo-600/20 disabled:opacity-50 flex items-center gap-2"
+          >
+            <span>Search</span>
+            <Navigation className="h-3.5 w-3.5" />
+          </button>
+        </form>
+      </div>
+
       <MapContainer 
-        center={mapData.length > 0 ? [mapData[0].coords.lat, mapData[0].coords.lng] : defaultCenter} 
-        zoom={mapData.length > 0 ? 5 : zoomLevel} 
+        center={mapView.center} 
+        zoom={mapView.zoom} 
         scrollWheelZoom={false}
         className="h-[500px] w-full z-0"
       >
+        <MapController center={mapView.center} zoom={mapView.zoom} />
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"

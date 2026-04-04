@@ -4,6 +4,7 @@ import { Building2, MapPin, PackageOpen, CircleDollarSign, ArrowLeft, Check, X, 
 import api from "../../utils/api";
 import { useAuth } from "../../context/AuthContext";
 import toast from "react-hot-toast";
+import MockPaymentModal from "../../components/MockPaymentModal";
 
 const COMMON_ITEMS = ["Food", "Clothes", "Medicines", "Books", "Stationery", "Blankets", "Toys"];
 
@@ -26,6 +27,10 @@ const NGODetails = () => {
   // Matching System State
   const [donorItems, setDonorItems] = useState([]);
   const [customItem, setCustomItem] = useState("");
+
+  // Payment Modal State
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [isVerifying, setIsVerifying] = useState(false);
 
   useEffect(() => {
     const fetchNGOData = async () => {
@@ -81,24 +86,39 @@ const NGODetails = () => {
 
   const { matchPercent, matchedNeeds, missingNeeds } = getMatchData();
 
-  const handleDonateMoney = async (e) => {
+  const handleOpenPaymentModal = (e) => {
     e.preventDefault();
     if (!user || user.role !== 'donor') {
       toast.error("Please log in as a donor to donate.");
       return;
     }
-    
+    if (!amount || Number(amount) < 1) {
+      toast.error("Please enter a valid amount.");
+      return;
+    }
+    setShowPaymentModal(true);
+  };
+
+  const handlePaymentSuccess = async (paymentResponse) => {
+    setIsVerifying(true);
     try {
       const res = await api.post("/donations/money", {
         ngo_id: id,
         amount: Number(amount),
+        transaction_id: paymentResponse.razorpay_payment_id,
       });
-      toast.success(`Successfully donated ₹${amount}! Transaction ID: ${res.data.transaction_id}`);
-      setDonateMode(null);
-      setAmount("");
+      toast.success(`Donation of ₹${amount} recorded successfully!`);
     } catch (error) {
-      toast.error(error.response?.data?.message || "Donation failed");
+      toast.error(error.response?.data?.message || "Failed to record donation.");
+    } finally {
+      setIsVerifying(false);
     }
+  };
+
+  const handlePaymentModalClose = () => {
+    setShowPaymentModal(false);
+    setDonateMode(null);
+    setAmount("");
   };
 
   const handleDonateItem = async (e) => {
@@ -346,7 +366,7 @@ const NGODetails = () => {
                 </div>
 
                 {donateMode === 'money' ? (
-                  <form onSubmit={handleDonateMoney} className="space-y-5">
+                  <form onSubmit={handleOpenPaymentModal} className="space-y-5">
                     <div>
                       <label className="block text-sm font-medium text-slate-700 mb-1">Amount (₹)</label>
                       <input
@@ -359,8 +379,24 @@ const NGODetails = () => {
                         required
                       />
                     </div>
+                    <div className="flex flex-wrap gap-2">
+                      {[100, 500, 1000, 5000].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setAmount(String(preset))}
+                          className={`px-4 py-2 rounded-xl text-sm font-medium transition-all ${
+                            Number(amount) === preset
+                              ? 'bg-emerald-600 text-white shadow-md'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          ₹{preset}
+                        </button>
+                      ))}
+                    </div>
                     <button type="submit" className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 rounded-xl shadow-lg shadow-emerald-600/30 transition-all transform hover:-translate-y-0.5">
-                      Process Payment securely
+                      Proceed to Payment Gateway
                     </button>
                   </form>
                 ) : (
@@ -421,6 +457,17 @@ const NGODetails = () => {
           </div>
         </div>
       </div>
+
+      {/* Payment Gateway Modal */}
+      <MockPaymentModal
+        isOpen={showPaymentModal}
+        onClose={handlePaymentModalClose}
+        amount={Number(amount)}
+        ngoName={ngo?.ngo_name || 'NGO'}
+        donorName={user?.name}
+        onSuccess={handlePaymentSuccess}
+        isVerifying={isVerifying}
+      />
     </div>
   );
 };

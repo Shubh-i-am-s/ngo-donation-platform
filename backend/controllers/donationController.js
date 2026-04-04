@@ -1,24 +1,22 @@
 import pool from "../config/db.js";
 import crypto from "crypto";
+import { createNotification } from "./notificationController.js";
 
 // @desc    Donate Money
 // @route   POST /api/donations/money
 // @access  Private/Donor
 export const donateMoney = async (req, res) => {
-    const { ngo_id, amount } = req.body;
+    const { ngo_id, amount, transaction_id: provided_txn } = req.body;
     const donor_id = req.user.id;
 
     try {
-        // Basic validation
         if (!ngo_id || !amount || amount <= 0) {
             return res.status(400).json({ message: "Valid NGO ID and amount are required" });
         }
 
-        // Simulate Payment Gateway Link / Transaction ID Generation
-        const transaction_id = `TXN_${crypto.randomBytes(8).toString("hex").toUpperCase()}`;
-        const payment_status = "completed"; // Simulating successful payment
+        const transaction_id = provided_txn || `TXN_${crypto.randomBytes(8).toString("hex").toUpperCase()}`;
+        const payment_status = "completed";
 
-        // First record the donation type money
         const [donation] = await pool.query(
             "INSERT INTO Donations (donor_id, ngo_id, donation_type) VALUES (?, ?, 'money')",
             [donor_id, ngo_id]
@@ -26,11 +24,20 @@ export const donateMoney = async (req, res) => {
 
         const donation_id = donation.insertId;
 
-        // Then record the payment
         await pool.query(
             "INSERT INTO Payments (donation_id, donor_id, ngo_id, amount, transaction_id, payment_status) VALUES (?, ?, ?, ?, ?, ?)",
             [donation_id, donor_id, ngo_id, amount, transaction_id, payment_status]
         );
+
+        // Notify the NGO
+        const [[ngo]] = await pool.query("SELECT user_id, ngo_name FROM NGOs WHERE id = ?", [ngo_id]);
+        if (ngo) {
+            await createNotification(
+                ngo.user_id, 
+                "New Donation Received!", 
+                `You have received a monetary donation of ₹${amount} for ${ngo.ngo_name}.`
+            );
+        }
 
         res.status(201).json({
             message: "Monetary donation successful",
@@ -60,6 +67,16 @@ export const donateItem = async (req, res) => {
             "INSERT INTO Donations (donor_id, ngo_id, donation_type, item_name, quantity, description) VALUES (?, ?, 'item', ?, ?, ?)",
             [donor_id, ngo_id, item_name, quantity, description]
         );
+
+        // Notify the NGO
+        const [[ngo]] = await pool.query("SELECT user_id, ngo_name FROM NGOs WHERE id = ?", [ngo_id]);
+        if (ngo) {
+            await createNotification(
+                ngo.user_id, 
+                "New Item Donation Pledged", 
+                `${req.user.name} has pledged ${quantity}x ${item_name} for your NGO.`
+            );
+        }
 
         res.status(201).json({ message: "Item donation successful, NGO notified" });
     } catch (error) {

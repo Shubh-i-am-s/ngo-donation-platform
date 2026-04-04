@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { HeartHandshake, LogOut, User } from "lucide-react";
+import NotificationDropdown from "../NotificationDropdown";
 
 const Navbar = () => {
   const { user, logout } = useAuth();
@@ -26,7 +27,8 @@ const Navbar = () => {
             </Link>
             
             {user ? (
-              <>
+              <div className="flex items-center space-x-4">
+                <NotificationDropdown />
                 <Link
                   to={
                     user.role === "admin"
@@ -47,7 +49,7 @@ const Navbar = () => {
                   <LogOut className="h-4 w-4" />
                   <span>Logout</span>
                 </button>
-              </>
+              </div>
             ) : (
               <>
                 <Link
